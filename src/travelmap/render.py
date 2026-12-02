@@ -179,7 +179,9 @@ def render_svg_to(
         )
     for record in resolved.values():
         if record.get("attribution"):
-            provenance.append({"route_attribution": record["attribution"]})
+            attribution = {"route_attribution": record["attribution"]}
+            if record.get("provider") != "openrailrouting" or attribution not in provenance:
+                provenance.append(attribution)
     metadata.text = json.dumps(
         {
             "application": "TravelMap",
@@ -469,9 +471,7 @@ def render_svg_to(
         record = resolved[routes.segment_key(trip, segment)]
         mode = segment["properties"]["transport_mode"]
         color = style["route_colors_by_mode"].get(mode, route_color or style["route"])
-        dash = style["route_dash_patterns"].get(
-            mode, {"air": "3 2", "ferry": "2 1", "train": "1 1"}.get(mode, "")
-        )
+        dash = style["route_dash_patterns"].get(mode, {"air": "3 2", "ferry": "2 1"}.get(mode, ""))
         coords = [page_point(c) for c in record["coordinates"]]
         if all(c == coords[0] for c in coords):
             continue

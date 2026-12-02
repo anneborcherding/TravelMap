@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import getpass
 import itertools
+import math
 import os
 import shutil
 import time
 import warnings
 from collections.abc import Callable
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +36,8 @@ from travelmap.terminal import (
 )
 from travelmap.ui_text import text
 from travelmap.workspace import plan_workspace
+
+_rail_retry_at = 0.0
 
 
 def echo(value: str, *, kind: MessageKind = MessageKind.INFO) -> None:
@@ -145,7 +149,92 @@ def undo_approximations(root: Path, trip: dict[str, Any], segments: list[dict[st
         )
 
 
+def reset_rail_overrides(root: Path, trip: dict[str, Any], segments: list[dict[str, Any]]) -> None:
+    selected = select_subset(segments, trip)
+    if selected:
+        routes.clear_choices(root, [routes.segment_key(trip, s) for s in selected])
+
+
+def rail_cooldown(header: str | None) -> float:
+    delay = 60.0
+    if header:
+        try:
+            if header.isascii() and header.isdecimal():
+                delay = float(header)
+            else:
+                retry_date = parsedate_to_datetime(header)
+                if retry_date.tzinfo is not None:
+                    delay = retry_date.timestamp() - time.time()
+        except (ValueError, TypeError, OSError, OverflowError):
+            pass
+    return time.monotonic() + (max(60.0, delay) if math.isfinite(delay) else 60.0)
+
+
+def acquire_rail(
+    root: Path,
+    trip: dict[str, Any],
+    segments: list[dict[str, Any]],
+    opener: Any,
+    retry_at: float,
+    *,
+    request_delay_s: float,
+) -> float:
+    if time.monotonic() < retry_at:
+        echo("The rail service is cooling down. Use local routes or try again later.")
+        return retry_at
+    targets = select_subset(segments, trip)
+    if not targets:
+        return retry_at
+    echo(f"OpenRailRouting endpoint: {routes.RAIL_ENDPOINT}")
+    echo("The returned line is an estimated path along the tracks.")
+    for segment in targets:
+        echo(f"{names_for(trip, segment)}: sends {routes.endpoints(trip, segment)}")
+    if (
+        action_prompt(
+            "Use this OpenRailRouting endpoint for these connections?",
+            (("back", "Decline"), ("agree", "Agree and send")),
+            default="back",
+        )
+        != "agree"
+    ):
+        return retry_at
+    resolved, _ = routes.resolve(root, trip)
+    vertices = sum(len(record["coordinates"]) for record in resolved.values())
+    progress = RouteProgress(lambda message: echo(message, kind=MessageKind.ACTIVITY))
+    interval = max(1.0, request_delay_s)
+    last_request = None
+    try:
+        for index, segment in enumerate(targets, start=1):
+            if last_request is not None:
+                delay = interval - (time.monotonic() - last_request)
+                if delay > 0:
+                    time.sleep(delay)
+            name = names_for(trip, segment)
+            progress.update(f"Rail request {index} of {len(targets)}: {name}", force=True)
+            last_request = time.monotonic()
+            try:
+                record = routes.fetch_rail(trip, segment, opener, progress.update)
+                vertices += len(record["coordinates"])
+                if vertices > routes.MAX_TOTAL_VERTICES:
+                    echo(
+                        "Route geometry exceeds the trip limit. Saved routes are preserved.",
+                        kind=MessageKind.ERROR,
+                    )
+                    break
+                routes.save_provider(root, record)
+                progress.update(f"Saved rail route for {name}", force=True)
+            except routes.ProviderError as exc:
+                echo(f"{name}: {exc}", kind=MessageKind.ERROR)
+                if exc.category in ("quota", "connection"):
+                    return rail_cooldown(exc.retry_after)
+    finally:
+        progress.finish()
+    return retry_at
+
+
 def run_routing(root: Path, trip: dict[str, Any], opener: Any = None) -> str:
+    global _rail_retry_at
+
     opts = routes.settings(root)
     secret: str | None = None
     error_path = plan_workspace(root).metadata_dir / "route-errors.json"
@@ -175,6 +264,14 @@ def run_routing(root: Path, trip: dict[str, Any], opener: Any = None) -> str:
             for segment in itinerary.parts(trip, "segment"):
                 record = resolved.get(routes.segment_key(trip, segment))
                 status = f"ready ({source_labels[record['source']]})" if record else "needs a route"
+                if record and record.get("estimated_track_path") is True:
+                    snaps = record["snapped_waypoints"]
+                    start, end = record["endpoints"]
+                    status = (
+                        "ready (estimated OpenRailRouting path, "
+                        f"snaps {routes.metres(start, snaps[0]):.0f} m / "
+                        f"{routes.metres(end, snaps[1]):.0f} m)"
+                    )
                 echo(f"{names_for(trip, segment)}: {status}")
             approximations = [
                 s
@@ -189,9 +286,21 @@ def run_routing(root: Path, trip: dict[str, Any], opener: Any = None) -> str:
             if resolution_notes:
                 for note in resolution_notes:
                     echo(note, kind=MessageKind.WARNING)
+            rail_targets = []
+            rail_overrides = []
+            if opts["openrailrouting_demo"] and opts["enabled"]:
+                saved = routes.load_choices(root)["profiles"]
+                for segment in itinerary.parts(trip, "segment"):
+                    key = routes.segment_key(trip, segment)
+                    if not routes.rail_eligible(segment, opts, None):
+                        continue
+                    if saved.get(key) in routes.PROFILES:
+                        rail_overrides.append(segment)
+                    elif routes.rail_eligible(segment, opts, saved.get(key)) and segment in missing:
+                        rail_targets.append(segment)
             if not missing:
                 echo("All routes are ready.", kind=MessageKind.SUCCESS)
-                if interactive_display() or approximations:
+                if interactive_display() or approximations or rail_overrides:
                     answer = action_prompt(
                         "Continue to Poster design?",
                         (
@@ -201,11 +310,24 @@ def run_routing(root: Path, trip: dict[str, Any], opener: Any = None) -> str:
                                 if approximations
                                 else ()
                             ),
+                            *(
+                                (
+                                    (
+                                        "reset-rail",
+                                        "Clear a saved road choice for a train connection",
+                                    ),
+                                )
+                                if rail_overrides
+                                else ()
+                            ),
                             ("back", "Back"),
                             ("pause", "Save and exit"),
                         ),
                         default="done",
                     )
+                    if answer == "reset-rail":
+                        reset_rail_overrides(root, trip, rail_overrides)
+                        continue
                     if answer == "review":
                         undo_approximations(root, trip, approximations)
                         continue
@@ -222,10 +344,22 @@ def run_routing(root: Path, trip: dict[str, Any], opener: Any = None) -> str:
             ]
             if not_found:
                 echo(f"Previously not found by the service: {len(not_found)} open routes.")
+            road_candidates = [s for s in missing if s not in rail_targets]
+            road_targets = [
+                s for s in road_candidates if s["properties"]["transport_mode"] in opts["modes"]
+            ]
+            retry_targets = [s for s in road_targets if s in not_found]
             actions = []
             options = []
 
-            if opts["enabled"]:
+            if opts["openrailrouting_demo"] and opts["enabled"]:
+                if rail_targets:
+                    actions.append("rail")
+                    options.append("Find open train routes with OpenRailRouting")
+                if rail_overrides:
+                    actions.append("reset-rail")
+                    options.append("Clear a saved road routing choice for a train connection")
+            if road_targets and opts["enabled"]:
                 actions.append("acquire")
                 options.append("Find open routes with routing service")
             actions.extend(("local", "direct"))
@@ -235,7 +369,7 @@ def run_routing(root: Path, trip: dict[str, Any], opener: Any = None) -> str:
                     "Use approximate straight lines",
                 )
             )
-            if not_found and opts["enabled"]:
+            if retry_targets and opts["enabled"]:
                 actions.extend(("retry-cycling", "retry-walking"))
                 options.extend(
                     (
@@ -263,6 +397,19 @@ def run_routing(root: Path, trip: dict[str, Any], opener: Any = None) -> str:
                 return "back"
             if action == "menu":
                 return "menu"
+            if action == "rail":
+                _rail_retry_at = acquire_rail(
+                    root,
+                    trip,
+                    rail_targets,
+                    opener,
+                    _rail_retry_at,
+                    request_delay_s=opts["request_delay_s"],
+                )
+                continue
+            if action == "reset-rail":
+                reset_rail_overrides(root, trip, rail_overrides)
+                continue
             if action == "review":
                 undo_approximations(root, trip, approximations)
                 continue
@@ -297,18 +444,17 @@ def run_routing(root: Path, trip: dict[str, Any], opener: Any = None) -> str:
                     return outcome
                 continue
             retry_not_found = action in ("retry-cycling", "retry-walking")
-            candidates = not_found if retry_not_found else missing
-            excluded = []
-            if action in ("acquire", "retry-cycling", "retry-walking"):
-                excluded = [
-                    s for s in candidates if s["properties"]["transport_mode"] not in opts["modes"]
-                ]
-                candidates = [
-                    s for s in candidates if s["properties"]["transport_mode"] in opts["modes"]
-                ]
+            candidates = missing
+            excluded = 0
+            if retry_not_found:
+                candidates = retry_targets
+                excluded = sum(s in not_found for s in road_candidates) - len(retry_targets)
+            elif action == "acquire":
+                candidates = road_targets
+                excluded = len(road_candidates) - len(road_targets)
             if excluded:
                 echo(
-                    f"{len(excluded)} route(s) skipped because their recorded mode is not "
+                    f"{excluded} route(s) skipped because their recorded mode is not "
                     "enabled in map.routing.modes."
                 )
             targets = candidates

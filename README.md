@@ -27,6 +27,7 @@ The `examples/` folder contains (who would have guessed) example itineraries, co
 
 - [Ghana poster](examples/ghana/map.webp)
 - [Nicaragua poster](examples/nicaragua/map.webp)
+- [Romania train poster](examples/romania-train/map.webp)
 - [Slovakia poster](examples/slovakia/map.webp)
 
 Map data from [Natural Earth](https://www.naturalearthdata.com/) and [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
@@ -224,3 +225,29 @@ Select **Save and exit** to keep completed work. Copy the resume command that Tr
 The project was developed with coding agents using a spec-driven development approach. I, the human, supervised and reviewed the development and tested the code.
 
 Contributions are welcome, and they may be created with whatever tools you like, including coding agents. Contributions must be read and verified by a human developer before they are submitted in a PR. The communication about the PR must be handled by a human.
+
+## Train routes
+
+Train lookup is off by default. For a local experiment with the
+[OpenRailRouting public demo](https://routing.openrailrouting.org/), set these
+options in the workspace's `config.toml`.
+
+```toml
+[map.routing]
+enabled = true
+openrailrouting_demo = true
+```
+
+In **Routes**, choose **Find open train routes with OpenRailRouting** for unresolved
+train connections. TravelMap shows the endpoint
+(`https://routing.openrailrouting.org/route`) and the selected start and end coordinates.
+**Agree and send** sends those coordinates to estimate a path along the tracks.
+**Decline** sends no request. The public demo is for experimental use only.
+You can also import a GeoJSON route or explicitly choose an approximate straight line.
+
+## Credits
+
+- [OpenRouteService](https://openrouteservice.org/), operated by [HeiGIT](https://heigit.org/), provides road, cycling, and walking routing.
+- [OpenRailRouting](https://github.com/geofabrik/OpenRailRouting), developed by Geofabrik with support from SNCF, provided the rail geometry for our Berlin–Hamburg experiment.
+- [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) provide the underlying map and routing data. [Geofabrik](https://download.geofabrik.de/) distributes regional OpenStreetMap extracts.
+- [Natural Earth](https://www.naturalearthdata.com/) provides country and administrative boundaries.

@@ -192,6 +192,7 @@ def kml_candidates(content: bytes, filename: str) -> list[tuple[dict[str, Any], 
             return groups(children[0])
         return [node]
 
+    document_fields = fields(document)
     candidates = []
     for node in groups(document):
         stops, segments, unassigned, unsupported = [], [], [], []
@@ -291,7 +292,7 @@ def kml_candidates(content: bytes, filename: str) -> list[tuple[dict[str, Any], 
                 "schema_version": 1,
                 "name": text(node, "name") or text(document, "name") or Path(filename).stem,
                 "notes": text(node, "description") or None,
-                "custom": fields(document),
+                "custom": document_fields,
                 "order_source": order,
             },
             "features": stops + segments + unassigned,
@@ -356,7 +357,13 @@ def validate(trip: dict[str, Any], generate: bool = False) -> dict[str, Any]:
     if len(ids) != len(set(ids)):
         raise ImportError("Duplicate explicit visit IDs. Give each visit a unique ID.")
     if generate and not segments:
-        segments = connections(stops, [])
+        trip_default = default_transport_mode(trip)
+        custom = trip.get("metadata", {}).get("custom")
+        if isinstance(custom, dict) and custom.get("default_transport_mode") and not trip_default:
+            raise ImportError(
+                f"Unsupported default transport mode {custom['default_transport_mode']!r}."
+            )
+        segments = connections(stops, [], trip_default)
     sequence(segments)
     if len(segments) != len(stops) - 1:
         raise ImportError("Segments must connect each adjacent ordered visit.")
@@ -380,8 +387,26 @@ def validate(trip: dict[str, Any], generate: bool = False) -> dict[str, Any]:
     return trip
 
 
+def default_transport_mode(trip: dict[str, Any]) -> str | None:
+    custom = trip.get("metadata", {}).get("custom")
+    value = custom.get("default_transport_mode") if isinstance(custom, dict) else None
+    mode = value.lower() if isinstance(value, str) else None
+    return mode if mode in MODES else None
+
+
+def has_embedded_geometry(properties: dict[str, Any]) -> bool:
+    return bool(
+        properties.get("embedded_geometry")
+        or (
+            not properties.get("mode_assumed")
+            and properties.get("custom", {}).get("feature_type") == "segment"
+        )
+        or "mode_assumed" not in properties
+    )
+
+
 def connections(
-    stops: list[dict[str, Any]], previous: list[dict[str, Any]]
+    stops: list[dict[str, Any]], previous: list[dict[str, Any]], default_mode: str | None = None
 ) -> list[dict[str, Any]]:
     lookup = {
         (s["properties"]["origin_id"], s["properties"]["destination_id"]): s for s in previous
@@ -396,8 +421,8 @@ def connections(
                 {
                     "origin_id": pair[0],
                     "destination_id": pair[1],
-                    "transport_mode": "car",
-                    "mode_assumed": True,
+                    "transport_mode": default_mode or "car",
+                    "mode_assumed": default_mode is None,
                 },
                 [left["geometry"]["coordinates"], right["geometry"]["coordinates"]],
             )
@@ -418,13 +443,14 @@ def reorder(trip: dict[str, Any], indices: list[int]) -> None:
     for index, stop in enumerate(stops, 1):
         stop["properties"]["sequence"] = index
     old = parts(trip, "segment")
-    new = connections(stops, old)
+    default_mode = default_transport_mode(trip)
+    new = connections(stops, old, default_mode)
     kept = {(s["properties"]["origin_id"], s["properties"]["destination_id"]) for s in new}
     extra = parts(trip, "unassigned")
     for s in old:
-        if (s["properties"]["origin_id"], s["properties"]["destination_id"]) not in kept and not s[
-            "properties"
-        ].get("mode_assumed"):
+        props = s["properties"]
+        keep_line = has_embedded_geometry(props) if default_mode else not props.get("mode_assumed")
+        if (props["origin_id"], props["destination_id"]) not in kept and keep_line:
             orphan = copy.deepcopy(s)
             orphan["properties"]["feature_type"] = "unassigned"
             extra.append(orphan)

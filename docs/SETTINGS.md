@@ -26,12 +26,15 @@ reusable without adding unwanted countries, sources or display classes.
 | `map.distance.travel_days_override` | Positive whole-number total days; omit/comment to use itinerary dates |
 | `map.distance.segment_overrides_km` | Positive kilometres keyed by connection sequence number |
 | `map.routing` | Default profiles, provider preferences and pacing; API-key variable name only |
+| `map.routing.openrailrouting_demo` | Enable experimental train lookup when `map.routing.enabled` is true. Defaults to false. |
 | `style` | Colors, widths, fonts and per-mode colors/dash patterns |
 | `style.title_font_size_mm`, `style.subtitle_font_size_mm` | Optional font sizes in millimetres, greater than 0 and at most 50 |
 | `style.title_subtitle_gap_mm` | Optional distance between the text baselines in millimetres, greater than 0 and at most 50 |
 | `output.incomplete_distance` | `omit` or `subtotal` for incomplete distance information |
 
 Colors use `#RRGGBB`. Dash patterns are strings of dash/gap lengths in millimetres.
+Train lines are solid by default. Set `train = "1 1"` under `[style.route_dash_patterns]`
+for a 1 mm dash followed by a 1 mm gap.
 Generated commented settings are examples and are inactive. TOML has no `null`; remove or
 comment an optional override to reset it. The full [default example](../examples/config.toml)
 shows every populated section. Omitted values use built-in defaults rather than old CLI edits.

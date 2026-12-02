@@ -68,6 +68,7 @@ def sync_settings(root: Path, current: dict[str, Any]) -> None:
     raw = {
         "schema_version": 1,
         "enabled": routing["enabled"],
+        "openrailrouting_demo": routing["openrailrouting_demo"],
         "api_key_env": routing["api_key_env"],
         "preference": routing["preference"],
         "avoid_features": routing["avoid_features"],

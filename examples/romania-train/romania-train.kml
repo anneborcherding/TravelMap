@@ -1,0 +1,166 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Romania by Train</name>
+    <description>Example itinerary with approximate railway station locations.</description>
+    <ExtendedData>
+      <Data name="default_transport_mode">
+        <value>train</value>
+      </Data>
+    </ExtendedData>
+    <Placemark id="visit-1">
+      <name>București</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>1</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>26.074208,44.446367,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-2">
+      <name>Constanța</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>2</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>28.63083,44.16889,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-3">
+      <name>Eforie Nord</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>3</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>28.63184,44.05784,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-4">
+      <name>București</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>4</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>26.074208,44.446367,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-5">
+      <name>Brașov</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>5</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>25.613506,45.661161,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-6">
+      <name>Sibiu</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>6</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>24.16144,45.80003,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-7">
+      <name>Cluj-Napoca</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>7</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>23.586386,46.784366,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-8">
+      <name>Oradea</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>8</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>21.93580,47.06984,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-9">
+      <name>Arad</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>9</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>21.324871,46.189591,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-10">
+      <name>Craiova</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>10</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>23.81625,44.328695,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark id="visit-11">
+      <name>București</name>
+      <ExtendedData>
+        <Data name="sequence">
+          <value>11</value>
+        </Data>
+        <Data name="country">
+          <value>Romania</value>
+        </Data>
+      </ExtendedData>
+      <Point>
+        <coordinates>26.074208,44.446367,0</coordinates>
+      </Point>
+    </Placemark>
+  </Document>
+</kml>

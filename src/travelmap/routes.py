@@ -13,6 +13,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from travelmap import itinerary
 from travelmap.mapdata import atomic_json, read_json
@@ -27,6 +28,14 @@ ENDPOINT_TOLERANCE_M = 5000
 PROVIDER = "https://api.heigit.org/openrouteservice/v2/directions"
 # Keep the original cache identity across the address change for the same service.
 PROVIDER_CACHE_NAMESPACE = "https://api.openrouteservice.org/v2/directions"
+RAIL_ENDPOINT = "https://routing.openrailrouting.org/route"
+RAIL_PROFILE = "non_tgv"
+RAIL_SNAP_METRES = 500
+RAIL_ATTRIBUTION = {
+    "text": "Route: OpenRailRouting / © OpenStreetMap contributors",
+    "licence": "ODbL",
+    "url": "https://www.openstreetmap.org/copyright",
+}
 PROFILES = ("driving-car", "cycling-regular", "foot-walking")
 
 
@@ -41,7 +50,12 @@ class RouteLimitError(RouteError):
 class ProviderError(RouteError):
     def __init__(self, category: str) -> None:
         self.category = category
+        self.retry_after: str | None = None
         messages = {
+            "rail-not-found": "No rail path found. Use local geometry or pause.",
+            "rail-snap": "The rail path did not match both stops. Check the KML coordinates.",
+            "rail-track": "The result did not provide a complete path along accepted rail tracks.",
+            "rejected": "The rail service rejected the request. Use local geometry or pause.",
             "not-found": (
                 "No route found for these coordinates. Try selected cycling/walking, "
                 "local files, or pause."
@@ -143,6 +157,7 @@ def settings(root: Path) -> dict[str, Any]:
     raw: dict[str, Any] = read_json(path, MAX_BYTES) if path.exists() else {}
     result: dict[str, Any] = {
         "enabled": raw.get("enabled", True),
+        "openrailrouting_demo": raw.get("openrailrouting_demo") is True,
         "api_key_env": raw.get("api_key_env", "OPENROUTESERVICE_API_KEY"),
         "preference": raw.get("preference", "recommended"),
         "avoid_features": raw.get("avoid_features", []),
@@ -221,6 +236,48 @@ def cache_key(
         PROVIDER_CACHE_NAMESPACE,
     ]
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def rail_eligible(segment: dict[str, Any], opts: dict[str, Any], saved_choice: str | None) -> bool:
+    return (
+        segment["properties"]["transport_mode"] == "train"
+        and "train" in opts["modes"]
+        and saved_choice is None
+        and profile_for(segment, opts) is None
+    )
+
+
+def rail_cache_key(trip: dict[str, Any], segment: dict[str, Any]) -> str:
+    identity = [RAIL_ENDPOINT, RAIL_PROFILE, 1, segment_key(trip, segment)]
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def validate_rail(record: dict[str, Any], expected: list[list[float]]) -> None:
+    coords = line(record.get("coordinates"))
+    snaps = line(record.get("snapped_waypoints"))
+    if len(snaps) != 2 or any(
+        metres(snap, endpoint) > RAIL_SNAP_METRES or metres(snap, end) > 10
+        for snap, endpoint, end in zip(snaps, expected, (coords[0], coords[-1]), strict=True)
+    ):
+        raise ProviderError("rail-snap")
+    ranges = record.get("railway_class")
+    if not isinstance(ranges, list) or not 1 <= len(ranges) < len(coords):
+        raise ProviderError("rail-track")
+    previous = 0
+    for entry in ranges:
+        if (
+            not isinstance(entry, list)
+            or len(entry) != 3
+            or type(entry[0]) is not int
+            or type(entry[1]) is not int
+            or entry[0] != previous
+            or not previous < entry[1] < len(coords)
+            or entry[2] != "rail"
+        ):
+            raise ProviderError("rail-track")
+        previous = entry[1]
+    if previous != len(coords) - 1 or not metric(record.get("distance_m")):
+        raise ProviderError("rail-track")
 
 
 def valid_record(record: Any, expected: list[list[float]]) -> dict[str, Any]:
@@ -368,11 +425,7 @@ def resolve(
                     report, "Invalid manual assignment excluded; choose a valid local route."
                 )
         p = segment["properties"]
-        if (
-            p.get("embedded_geometry")
-            or (not p.get("mode_assumed") and p.get("custom", {}).get("feature_type") == "segment")
-            or ("mode_assumed" not in p)
-        ):
+        if itinerary.has_embedded_geometry(p):
             try:
                 retain(
                     key,
@@ -420,8 +473,12 @@ def resolve(
         if chosen == "direct":
             retain(key, record_for(trip, segment, expected, "direct"))
             continue
-        if chosen in PROFILES:
-            provider_key = cache_key(trip, segment, chosen, opts)
+        rail = rail_eligible(segment, opts, choices.get(key))
+        if rail or chosen in PROFILES:
+            profile = RAIL_PROFILE if rail else str(chosen)
+            provider_key = (
+                rail_cache_key(trip, segment) if rail else cache_key(trip, segment, profile, opts)
+            )
             cached = plan_workspace(root).cache_dir / "routes" / (provider_key + ".json")
             if cached.exists():
                 try:
@@ -429,9 +486,20 @@ def resolve(
                     if (
                         record.get("cache_key") == provider_key
                         and record.get("segment_key") == key
-                        and record.get("profile") == chosen
+                        and record.get("profile") == profile
                         and record.get("source") == "provider"
                     ):
+                        if rail:
+                            if (
+                                record.get("provider") != "openrailrouting"
+                                or record.get("estimated_track_path") is not True
+                                or record.get("recorded_mode") != "train"
+                                or record.get("duration_s") is not None
+                                or record.get("approximate") is not False
+                                or record.get("attribution") != RAIL_ATTRIBUTION
+                            ):
+                                raise RouteError("Invalid rail cache metadata.")
+                            validate_rail(record, expected)
                         retain(key, valid_record(record, expected))
                         continue
                 except RouteLimitError:
@@ -600,6 +668,89 @@ def fetch(
         )
         return result
     except (RouteError, itinerary.ImportError):
+        raise ProviderError("invalid") from None
+
+
+def fetch_rail(
+    trip: dict[str, Any],
+    segment: dict[str, Any],
+    opener: Any = None,
+    report: Callable[[str], None] = lambda _: None,
+) -> dict[str, Any]:
+    expected = line(endpoints(trip, segment))
+    query = [("point", f"{lat},{lon}") for lon, lat in expected]
+    query.extend(
+        {
+            "profile": RAIL_PROFILE,
+            "points_encoded": "false",
+            "instructions": "false",
+            "way_point_max_distance": "0",
+            "details": "railway_class",
+        }.items()
+    )
+    request = urllib.request.Request(
+        f"{RAIL_ENDPOINT}?{urlencode(query)}",
+        headers={"Accept": "application/json", "Accept-Encoding": "identity"},
+    )
+    transport = opener or urllib.request.build_opener(NoRedirect()).open
+    deadline = time.monotonic() + 30
+    content = bytearray()
+    try:
+        with transport(request, timeout=5) as response:
+            if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+                raise ProviderError("invalid")
+            read = getattr(response, "read1", response.read)
+            while time.monotonic() < deadline:
+                chunk = read(min(65536, MAX_BYTES + 1 - len(content)))
+                if time.monotonic() >= deadline:
+                    break
+                if not chunk:
+                    break
+                content.extend(chunk)
+                if len(content) > MAX_BYTES:
+                    raise ProviderError("invalid")
+                report(f"Receiving rail route, {len(content)} bytes checked.")
+            if time.monotonic() >= deadline:
+                raise ProviderError("connection")
+    except urllib.error.HTTPError as exc:
+        error = ProviderError(
+            "quota" if exc.code == 429 else "connection" if exc.code >= 500 else "rejected"
+        )
+        error.retry_after = exc.headers.get("Retry-After") if exc.code in (429, 503) else None
+        exc.close()
+        raise error from None
+    except (OSError, http.client.HTTPException):
+        raise ProviderError("connection") from None
+
+    try:
+        paths = itinerary.decode_json(bytes(content))["paths"]
+        if paths == []:
+            raise ProviderError("rail-not-found")
+        if not isinstance(paths, list) or len(paths) != 1:
+            raise RouteError("Expected one rail route.")
+        path = paths[0]
+        points, snapped = path["points"], path["snapped_waypoints"]
+        if points["type"] != "LineString" or snapped["type"] != "LineString":
+            raise RouteError("Expected rail route and snap LineStrings.")
+        record = record_for(
+            trip,
+            segment,
+            line(points["coordinates"]),
+            "provider",
+            RAIL_PROFILE,
+            metric(path["distance"]),
+            provider="openrailrouting",
+            cache_key=rail_cache_key(trip, segment),
+            estimated_track_path=True,
+            snapped_waypoints=line(snapped["coordinates"]),
+            railway_class=path["details"]["railway_class"],
+            attribution=dict(RAIL_ATTRIBUTION),
+        )
+        validate_rail(record, expected)
+        return record
+    except ProviderError:
+        raise
+    except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
         raise ProviderError("invalid") from None
 
 

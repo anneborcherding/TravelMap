@@ -47,6 +47,7 @@ class RoutingSettings(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     enabled: bool = False
+    openrailrouting_demo: bool = False
     api_key_env: str = "OPENROUTESERVICE_API_KEY"
     profiles: dict[str, str] = Field(
         default_factory=lambda: {

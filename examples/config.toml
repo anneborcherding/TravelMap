@@ -42,6 +42,7 @@ show_place_labels = false
 
 [map.routing]
 enabled = true
+# openrailrouting_demo = true # For local experiments with the public demo.
 api_key_env = "OPENROUTESERVICE_API_KEY"
 # cache = "manual-routes/routes.geojson"
 modes = ["bus", "car", "train", "walk"]
@@ -117,6 +118,7 @@ title_font_family = "Cormorant Garamond"
 boundary_width_mm = 0.3
 
 [style.route_dash_patterns]
+# train = "1 1" # Train lines are solid by default.
 
 [style.route_colors_by_mode]
 
