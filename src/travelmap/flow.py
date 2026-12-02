@@ -265,6 +265,8 @@ def route_readiness(
                 }
             )
         )
+        if "country_coverage" in cached["warning_codes"]:
+            echo(map_view.COUNTRY_COVERAGE_WARNING, kind=MessageKind.WARNING)
         if "unknown_coverage" in cached["warning_codes"]:
             echo(
                 "Source coverage is unknown for one or more enabled background layers.",
@@ -280,6 +282,10 @@ def route_readiness(
     errors = list(display["coverage_errors"])
     echo(display["summary"])
     warning_codes = []
+    if display["coverage_warnings"]:
+        warning_codes.append("country_coverage")
+        for warning in display["coverage_warnings"]:
+            echo(warning, kind=MessageKind.WARNING)
     if (
         settings["map"]["roads"]["enabled"] or settings["map"]["water"]["enabled"]
     ) and selected.get("coverage_check") == "unknown":

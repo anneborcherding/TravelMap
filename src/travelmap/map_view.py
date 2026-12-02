@@ -38,6 +38,9 @@ MAX_COORDINATES = 2_000_000
 MAX_COMPONENT_COORDINATES = 100_000
 MAX_COMPARISONS = 200_000
 MAX_ROUTE_COORDINATES = 500_000
+COUNTRY_COVERAGE_WARNING = (
+    "Coverage incomplete for displayed country areas. Map detail may be missing there."
+)
 GEOD = Geod(ellps="WGS84")
 
 
@@ -416,25 +419,20 @@ class MapView:
             raise ViewError("Display clipping exceeds one million vertices; use simpler layers.")
         return clipped
 
-    def coverage_errors(
+    def check_coverage(
         self, selection: dict[str, Any], trip: dict[str, Any], resolved: dict[str, dict[str, Any]]
-    ) -> list[str]:
+    ) -> tuple[list[str], list[str]]:
         if (
             not self.background_enabled
             or selection.get("coverage_check") == "unknown"
             or not selection.get("enabled_layers")
         ):
-            return []
+            return [], []
         covered = geography.coverage_geometry(selection.get("coverage_envelopes", []))
-        missing = sum(
-            not geography.covered_by(covered, shape(f["geometry"])) for f in self.countries
-        )
+        warnings = []
+        if any(not geography.covered_by(covered, shape(f["geometry"])) for f in self.countries):
+            warnings.append(COUNTRY_COVERAGE_WARNING)
         errors = []
-        if missing:
-            errors.append(
-                f"Coverage incomplete for {missing} displayed country components. "
-                "Supply covering extracts and recheck map data."
-            )
         geometries: list[Any] = [
             Point(s["geometry"]["coordinates"][:2]) for s in itinerary.parts(trip, "stop")
         ]
@@ -446,7 +444,7 @@ class MapView:
                 "Trip crosses an uncovered source envelope; download covering "
                 "regional extracts and recheck map data."
             )
-        return errors
+        return errors, warnings
 
     def summary(self) -> str:
         return summary_from_metadata(self.metadata)

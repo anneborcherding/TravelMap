@@ -113,7 +113,9 @@ def render_svg_to(
     from travelmap import map_view
 
     view = map_view.select(country_features, trip, resolved, settings, report)
-    coverage_errors = [] if reuse_readiness else view.coverage_errors(selection, trip, resolved)
+    coverage_errors, coverage_warnings = (
+        ([], []) if reuse_readiness else view.check_coverage(selection, trip, resolved)
+    )
     if coverage_errors:
         raise ExportError("; ".join(coverage_errors))
     report(view.summary())
@@ -559,6 +561,7 @@ def render_svg_to(
     )
     heading.text = inert_text(page["title"].upper() if title_case == "uppercase" else page["title"])
     subtitle, warnings = poster_settings.metric_text(trip, resolved, settings)
+    warnings[:0] = coverage_warnings
     sub = node(
         title,
         "text",

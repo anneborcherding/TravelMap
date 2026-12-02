@@ -16,7 +16,7 @@ from uuid import uuid4
 
 MAX_RECEIPT_BYTES = 4 * 1024 * 1024
 STORE_RULE_VERSION = 1
-READINESS_RULE_VERSION = 2
+READINESS_RULE_VERSION = 3
 RECEIPT_NAME = "validation-reuse.json"
 
 
@@ -467,7 +467,7 @@ def readiness_result(root: Path, input_sha256: str) -> dict[str, Any] | None:
         or not isinstance(item.get("warning_codes"), list)
         or len(item["warning_codes"]) > 64
         or any(
-            code not in {"unknown_coverage", "journey_expands_frame"}
+            code not in {"unknown_coverage", "journey_expands_frame", "country_coverage"}
             for code in item["warning_codes"]
         )
     ):

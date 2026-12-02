@@ -164,6 +164,10 @@ State and province borders are optional. If you enable them in `config.toml`, al
 
 If TravelMap asks for more map data, check the area named in the message. Add the missing file to `map-data/` and select **Recheck map data**.
 
+TravelMap warns if background data is missing from part of a displayed country.
+When background layers are enabled and source coverage is known, stops and routes
+still need to fall within the area covered by your map files.
+
 ### Step 4. Routes
 
 TravelMap checks for a route between each pair of consecutive stops. It can use route lines from the itinerary, your own route files, or saved routes. If all routes are ready, select **Continue** to go to **Poster design**.

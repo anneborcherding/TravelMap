@@ -1307,9 +1307,9 @@ def _prepare(
     display = display_check(
         root, chosen, trip, resolved, poster_settings.load(root, trip), display_coverage, report
     )
-    uncovered = display["coverage_errors"]
-    if uncovered:
-        raise MapDataError("; ".join(uncovered))
+    if display["coverage_errors"]:
+        raise MapDataError("; ".join(display["coverage_errors"]))
+    coverage_warnings = display["coverage_warnings"]
     report("Finalizing prepared map layers.")
     bounds = [
         min(shape(f["geometry"]).bounds[i] for f in chosen)
@@ -1329,7 +1329,7 @@ def _prepare(
         "country_ids": ids,
         "stop_countries": stop_countries,
         "coverage_envelopes": coverage,
-        "country_coverage_warnings": uncovered,
+        "country_coverage_warnings": coverage_warnings,
         "coverage_check": "envelopes" if has_osm else "unknown",
         "enabled_layers": settings["enabled_layers"],
         "reduced_detail": reduced_detail,
@@ -1356,6 +1356,8 @@ def _prepare(
                 ReportKind.RESULT,
             )
     report_feedback(report, display["summary"], ReportKind.RESULT)
+    for warning in coverage_warnings:
+        report_feedback(report, warning, ReportKind.WARNING)
     report_feedback(
         report,
         "Map data prepared and selected; originals preserved. No routes or poster generated.",

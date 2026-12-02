@@ -472,6 +472,11 @@ def execute(staging: Path) -> None:
             poster_settings.validate(request["settings"]),
             view_progress,
         )
+        errors, warnings = (
+            ([], [])
+            if request.get("readiness_key") is not None and _valid_readiness_handoff(request)
+            else view.check_coverage(request["selection"], request["trip"], request["resolved"])
+        )
         data.atomic_json(
             staging / "manifest.json",
             {
@@ -479,14 +484,8 @@ def execute(staging: Path) -> None:
                 "counts": view.metadata["counts"],
                 "include_offshore_components": view.metadata["include_offshore_components"],
                 "journey_expanded_frame": view.metadata["journey_expanded_frame"],
-                "coverage_errors": (
-                    []
-                    if request.get("readiness_key") is not None
-                    and _valid_readiness_handoff(request)
-                    else view.coverage_errors(
-                        request["selection"], request["trip"], request["resolved"]
-                    )
-                ),
+                "coverage_errors": errors,
+                "coverage_warnings": warnings,
             },
         )
         return
